@@ -1,0 +1,40 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      dhall:
+        description: Release of dhall to run
+        default: 1.42.2
+
+permissions:
+  contents: read
+
+env:
+  DHALL: ${{ inputs.dhall || '1.42.2' }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        command: [normalize, type, hash, resolve, format, lint]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download the files
+        run: python3 fetch.py
+      - name: Download dhall
+        run: |
+          mkdir dhall
+          curl -sSfL "https://github.com/dhall-lang/dhall-haskell/releases/download/$DHALL/dhall-$DHALL-x86_64-linux.tar.bz2" | tar xj -C dhall
+      - name: Run it on every file
+        run: |
+          set -o pipefail
+          docker run --rm --network none -v "$PWD:/work" -w /work python:3.13-slim \
+            python3 run.py dhall/bin/dhall "results/${{ matrix.command }}.jsonl" \
+            --command "${{ matrix.command }}" --jobs 4 | tee log.txt
+          echo "\`${{ matrix.command }}\` with $DHALL: $(tail -n 1 log.txt)" >> "$GITHUB_STEP_SUMMARY"
